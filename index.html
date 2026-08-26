@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>카메라 노출 시뮬레이터</title>
+    <style>
+        :root {
+            --bg-color: #1e1e1e;
+            --panel-bg: #2d2d2d;
+            --text-color: #f0f0f0;
+            --accent-color: #4CAF50;
+            --accent-hover: #45a049;
+        }
+        body {
+            font-family: 'Pretendard', -apple-system, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .container {
+            max-width: 800px;
+            width: 100%;
+            background-color: var(--panel-bg);
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+        /* 이미지 프리뷰 영역 */
+        .preview-area {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 16 / 9;
+            background-color: #000;
+            border-radius: 8px;
+            overflow: hidden;
+            margin-bottom: 20px;
+        }
+        /* 기본 이미지 & 효과 레이어 */
+        .layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transition: filter 0.3s ease, opacity 0.3s ease;
+        }
+        /* 심도(아웃포커싱) 시뮬레이션용 레이어 */
+        #dof-layer {
+            filter: blur(15px);
+            -webkit-mask-image: radial-gradient(ellipse 60% 80% at 50% 50%, transparent 40%, black 100%);
+            mask-image: radial-gradient(ellipse 60% 80% at 50% 50%, transparent 40%, black 100%);
+            opacity: 0;
+        }
+        /* 노이즈 레이어 */
+        #noise-layer {
+            background-image: url('data:image/svg+xml;utf8,%3Csvg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg"%3E%3Cfilter id="noiseFilter"%3E%3CfeTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="3" stitchTiles="stitch"/%3E%3C/filter%3E%3Crect width="100%25" height="100%25" filter="url(%23noiseFilter)"/%3E%3C/svg%3E');
+            opacity: 0;
+            mix-blend-mode: overlay;
+            pointer-events: none;
+        }
+        /* 노출계(EV Meter) */
+        .meter-container {
+            background: #111;
+            padding: 15px;
+            border-radius: 8px;
+            text-align: center;
+            margin-bottom: 20px;
+        }
+        .meter-bar {
+            position: relative;
+            height: 20px;
+            background: linear-gradient(90deg, #ff4444 0%, #ffff44 50%, #ff4444 100%);
+            border-radius: 10px;
+            margin: 10px 0;
+        }
+        .meter-indicator {
+            position: absolute;
+            top: -5px;
+            left: 50%;
+            width: 4px;
+            height: 30px;
+            background: #fff;
+            box-shadow: 0 0 5px rgba(0,0,0,0.5);
+            transition: left 0.3s ease;
+            transform: translateX(-50%);
+        }
+        .meter-ticks {
+            display: flex;
+            justify-content: space-between;
+            font-size: 12px;
+            color: #aaa;
+        }
+        /* 컨트롤 패널 */
+        .controls {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 20px;
+        }
+        @media (max-width: 600px) {
+            .controls {
+                grid-template-columns: 1fr;
+            }
+        }
+        .control-group {
+            background: #222;
+            padding: 15px;
+            border-radius: 8px;
+        }
+        .control-group label {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 10px;
+            font-weight: bold;
+            color: var(--accent-color);
+        }
+        input[type=range] {
+            width: 100%;
+            accent-color: var(--accent-color);
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="preview-area" id="preview-box">
+        <!-- 메인 이미지 -->
+        <img id="main-image" class="layer" src="watermarked_img_14934502820442715989.png" alt="가상 인물 사진">
+        <!-- 아웃포커싱 마스크 레이어 -->
+        <img id="dof-layer" class="layer" src="watermarked_img_14934502820442715989.png" alt="심도 흐림">
+        <!-- 노이즈 효과 레이어 -->
+        <div id="noise-layer" class="layer"></div>
+    </div>
+
+    <div class="meter-container">
+        <div>노출계 (Exposure Meter)</div>
+        <div class="meter-bar">
+            <div id="meter-indicator" class="meter-indicator"></div>
+        </div>
+        <div class="meter-ticks">
+            <span>-3</span><span>-2</span><span>-1</span><span>0</span><span>+1</span><span>+2</span><span>+3</span>
+        </div>
+    </div>
+
+    <div class="controls">
+        <div class="control-group">
+            <label><span>조리개 (F-Stop)</span> <span id="aperture-val">f/5.6</span></label>
+            <input type="range" id="aperture" min="0" max="8" value="4">
+            <small style="color:#aaa; display:block; margin-top:5px; font-size:11px;">작을수록 아웃포커싱 심함</small>
+        </div>
+        <div class="control-group">
+            <label><span>셔터스피드 (Sec)</span> <span id="shutter-val">1/125</span></label>
+            <input type="range" id="shutter" min="0" max="10" value="3">
+            <small style="color:#aaa; display:block; margin-top:5px; font-size:11px;">느릴수록 모션 블러 발생</small>
+        </div>
+        <div class="control-group">
+            <label><span>ISO (감도)</span> <span id="iso-val">100</span></label>
+            <input type="range" id="iso" min="0" max="6" value="0">
+            <small style="color:#aaa; display:block; margin-top:5px; font-size:11px;">높을수록 노이즈 증가</small>
+        </div>
+    </div>
+</div>
+
+<!-- 모션 블러를 위한 SVG 필터 -->
+<svg style="width:0;height:0;position:absolute;">
+  <filter id="motionBlur">
+    <feGaussianBlur id="motionBlurStd" stdDeviation="0,0" />
+  </filter>
+</svg>
+
+<script>
+    // 카메라 설정 값 배열 (인덱스 기반 접근)
+    const apertureValues = ["f/1.4", "f/2.0", "f/2.8", "f/4.0", "f/5.6", "f/8.0", "f/11", "f/16", "f/22"];
+    const shutterValues = ["1/1000", "1/500", "1/250", "1/125", "1/60", "1/30", "1/15", "1/8", "1/4", "1/2", "1s"];
+    const isoValues = ["100", "200", "400", "800", "1600", "3200", "6400"];
+
+    // DOM 요소
+    const elAperture = document.getElementById('aperture');
+    const elShutter = document.getElementById('shutter');
+    const elIso = document.getElementById('iso');
+    
+    const valAperture = document.getElementById('aperture-val');
+    const valShutter = document.getElementById('shutter-val');
+    const valIso = document.getElementById('iso-val');
+    
+    const mainImage = document.getElementById('main-image');
+    const dofLayer = document.getElementById('dof-layer');
+    const noiseLayer = document.getElementById('noise-layer');
+    const meterIndicator = document.getElementById('meter-indicator');
+    const motionBlurStd = document.getElementById('motionBlurStd');
+
+    // 기준점 (적정 노출 EV 0) : f/5.6(4), 1/125(3), ISO 100(0)
+    const BASE_APERTURE_IDX = 4; 
+    const BASE_SHUTTER_IDX = 3;
+    const BASE_ISO_IDX = 0;
+
+    function updateSimulation() {
+        const apIdx = parseInt(elAperture.value);
+        const shIdx = parseInt(elShutter.value);
+        const isoIdx = parseInt(elIso.value);
+
+        // UI 텍스트 업데이트
+        valAperture.innerText = apertureValues[apIdx];
+        valShutter.innerText = shutterValues[shIdx];
+        valIso.innerText = isoValues[isoIdx];
+
+        // 1. 노출(Exposure) 계산
+        // 조리개: 인덱스가 낮을수록 구멍이 큼 -> 빛이 많이 들어옴 (+)
+        const apDiff = BASE_APERTURE_IDX - apIdx; 
+        // 셔터: 인덱스가 높을수록 느림 -> 빛이 많이 들어옴 (+)
+        const shDiff = shIdx - BASE_SHUTTER_IDX; 
+        // ISO: 인덱스가 높을수록 민감 -> 밝아짐 (+)
+        const isoDiff = isoIdx - BASE_ISO_IDX; 
+
+        // 총 노출 스톱(Stops) 계산
+        const evDelta = apDiff + shDiff + isoDiff;
+
+        // 노출계 눈금 이동 (-3 to +3)
+        // 0일때 50%, -3일때 0%, +3일때 100%
+        let meterPos = 50 + (evDelta * 16.66);
+        meterPos = Math.max(0, Math.min(100, meterPos)); // 0~100 사이 제한
+        meterIndicator.style.left = `${meterPos}%`;
+
+        // 화면 밝기 적용 (CSS filter brightness)
+        // EV 스톱 1단계당 빛의 양 2배 변화
+        const brightnessScale = Math.pow(2, evDelta / 2); // 시각적 편안함을 위해 변화폭 조절
+        
+        // 2. 심도 효과 (Aperture / 아웃포커싱)
+        // f/1.4(0)일 때 최대, f/5.6(4) 이상이면 흐림 제거
+        const dofOpacity = Math.max(0, 1 - (apIdx * 0.25));
+        dofLayer.style.opacity = dofOpacity;
+        
+        // 3. 모션 블러 효과 (Shutter Speed)
+        // 1/30초(5)부터 눈에 띄게 흔들림 발생
+        const motionBlurAmount = Math.max(0, (shIdx - 4) * 2); 
+        motionBlurStd.setAttribute('stdDeviation', `${motionBlurAmount},0`);
+        
+        // 4. 노이즈 효과 (ISO)
+        // ISO가 높을수록 노이즈 오버레이 불투명도 증가
+        const noiseOpacity = (isoIdx / 6) * 0.6; // 최대 60% 불투명도
+        noiseLayer.style.opacity = noiseOpacity;
+
+        // 종합 필터 적용 (밝기 + 모션블러)
+        mainImage.style.filter = `brightness(${brightnessScale * 100}%) url(#motionBlur)`;
+        dofLayer.style.filter = `blur(15px) brightness(${brightnessScale * 100}%) url(#motionBlur)`;
+    }
+
+    // 이벤트 리스너 등록
+    elAperture.addEventListener('input', updateSimulation);
+    elShutter.addEventListener('input', updateSimulation);
+    elIso.addEventListener('input', updateSimulation);
+
+    // 초기화
+    updateSimulation();
+</script>
+</body>
+</html>
